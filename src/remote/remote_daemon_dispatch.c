@@ -2158,6 +2158,23 @@ remoteCheckPermittedConnURI(const char *uristr)
         return -1;
     }
 
+    /*
+     * Disallow dispatching of 'embedded' mode URI into daemons. That is
+     * supposed to work only within the client application.
+     *
+     * Dispatching to an embedded driver would instantiate the driver instance
+     * inside the existing daemon with user-specified configuration path.
+     *
+     * The instantiation of the embed driver validates that the URI path is
+     * only '/embed'.
+     */
+    if (STREQ_NULLABLE(uri->path, "/embed")) {
+        virReportError(VIR_ERR_OPERATION_DENIED,
+                       _("Remote URI '%1$s' is not permitted to use embedded mode"),
+                       uristr);
+        return -1;
+    }
+
     return 0;
 }
 

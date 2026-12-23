@@ -1026,6 +1026,8 @@ virConnectOpenInternal(const char *name,
             return NULL;
         }
 
+        /* Any URI resulting in embedded driver mode must be refused in
+         * 'remoteCheckPermittedConnURI' */
         if (STREQ(ret->uri->path, "/embed")) {
             const char *root = NULL;
             g_autofree char *regMethod = NULL;
