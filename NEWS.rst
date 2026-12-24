@@ -13,6 +13,44 @@ v13.0.0 (unreleased)
 
 * **Security**
 
+  * CVE-2026-158737: Privilege escalation by injecting ``embed`` qemu driver via read-only connection
+
+    An un-privileged user having read-only access to a non-hypervisor sub-daemon
+    may use the (internal) ``name`` URI parameter to request access to
+    ``qemu:///embed`` instead of e.g. the storage driver in ``virtstoraged``
+    supplying an arbitrary configuration directory.
+
+    The embedded driver will run with the privileges of the host daemon, and
+    will do any startup actions per the arbitrary configuration. Via autostart
+    of configured VM XML allows execing arbitrary configured binary (it needs to
+    comply with capability probing, so a wrapper script which execs qemu may be
+    needed).
+
+    To mitigate this in un-patched installations, access to read-only connection
+    must not be granted to unauthorized users (read-only must be treated as
+    read-write).
+
+    For deployments using socket activation via ``systemd``, either stop the
+    read-only socket of libvirt daemons ::
+
+      systemctl stop virt*d-ro.socket
+
+    (alternatively disable them altoghether) or if needed configure the sockets
+    of the daemons
+    (``virt(ch|interface|lxc|network|nwfilter|proxy|qemu|secret|storage|vbox|...)d-ro.socket``)
+    via ``systemctl edit`` and restrict them to trusted users only. E.g.::
+
+      [Socket]
+      SocketMode=0600
+
+    For classic deployments modify the corresponding daemon config files::
+
+      unix_sock_ro_perms = "0700"
+
+    Any deployment using more advanced access control via e.g. polkit needs to be
+    carefully considered as users having access to the read-write socket can use
+    the same approach to potentially bypass any restriction.
+
 * **Removed features**
 
 * **New features**
