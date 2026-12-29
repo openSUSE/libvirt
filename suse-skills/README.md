@@ -35,6 +35,50 @@ This directory contains AI agent skills (for Gemini CLI, Claude Code, and compat
   - **Triage matrix**: Produces a structured Markdown table detailing which products need a backport vs. which are unaffected.
   - **Safe hand-off**: Explicitly allows the user to terminate the audit with zero repository modifications, or dispatch `upstream-backport` for selected commits.
 
+### 4. `upstream-bug-backport`
+- **Location**: `suse-skills/upstream-bug-backport/`
+- **Purpose**: Bridges Bugzilla issue tracking with git maintenance by reading SUSE Bugzilla tickets via the **bugwarden** MCP server, discovering referenced upstream fix commits (including following upstream GitLab issue/MR links), and coordinating with `upstream-backport` to backport the fix to a target SUSE branch.
+- **Features**:
+  - **Bugwarden integration**: Safely inspects bug summary, status, and comments using the read-only bugwarden MCP server.
+  - **Upstream commit resolution**: Extracts direct git hashes or follows upstream GitLab issue (`libvirt/-/issues/<id>`, `work_items/<id>`) and MR references to find fixing commits.
+  - **Plan confirmation**: Shows bug details and identified commits for user approval before modifying the repository.
+  - **Automated orchestration**: Delegates the cherry-pick, conflict resolution, `References:` trailer formatting, and build verification to `upstream-backport`.
+
+---
+
+## `upstream-bug-backport` in Practice
+
+### Trigger Examples
+You can invoke the bug backport orchestrator with prompts such as:
+- *"Backport bug 1294012 to v12.4.0-sle16.1"*
+- *"Check bsc#1295718 and backport the fix to v10.0.0-sle15sp6"*
+- *"Look at bug 1234567, find the upstream commit in the comments, and backport it to sle16.1"*
+- *"Backport the fix for bsc#1234567 to factory"*
+
+### Practical Workflows
+
+#### Example 1: Direct Commit Mentioned in Bugzilla
+1. **Trigger**: You ask the agent: *"Backport bug 1294012 to v12.4.0-sle16.1"*.
+2. **Bugzilla Query**: The agent queries `bugwarden` MCP tools (`bug_info` and `bug_comments`) for bug 1294012.
+3. **Commit Discovery**: It scans the comments and finds:
+   > *"Fixed upstream by commit e9ab469d0b9ca9c6e9b90a886566bac8e1cfdd6e"*
+4. **Plan Presentation**: The agent verifies the commit exists locally on `upstream-master` and presents:
+   ```markdown
+   ### Backport Plan
+   - **Bug**: `bsc#1294012`: remote: install tmpfiles rule to clean autostart sentinels on boot
+   - **Upstream Commit**: `e9ab469d0b9c` (remote: install tmpfiles rule to clean autostart sentinels on boot)
+   - **Target Branch**: `v12.4.0-sle16.1`
+   - **Topic Branch**: `v12.4.0-sle16.1-bsc1294012`
+   ```
+5. **Execution**: Upon your confirmation, the agent creates the topic branch, runs `git cherry-pick -x`, formats `References: bsc#1294012`, and verifies the build with `ninja -C build && meson test -C build --suite syntax-check`.
+
+#### Example 2: GitLab Issue Referenced in Bugzilla
+1. **Trigger**: You ask the agent: *"Backport bsc#1295718 to v10.0.0-sle15sp6"*.
+2. **Bugzilla Query**: The agent queries bug 1295718 and discovers a comment referencing an upstream issue:
+   > *"Tracking upstream in https://gitlab.com/libvirt/libvirt/-/work_items/962"*
+3. **Issue Resolution**: The agent searches local git log for `work_items/962` or `issues/962` (and falls back to GitLab API if needed), resolving it to upstream commit `b1a1fd02aca1c22ad66fd64601c7a331b1703e1f` (*"src: fix permissions on dnsmasq hosts files"*).
+4. **Execution**: The agent dispatches `upstream-backport` to cherry-pick `b1a1fd02aca1` to a new topic branch `v10.0.0-sle15sp6-bsc1295718` and verifies the build cleanly.
+
 ---
 
 ## `upstream-fixes-audit` in Practice
@@ -76,6 +120,7 @@ To link skills into your current workspace:
 gemini skills link ./suse-skills/upstream-backport --scope workspace
 gemini skills link ./suse-skills/upstream-factory-rebase --scope workspace
 gemini skills link ./suse-skills/upstream-fixes-audit --scope workspace
+gemini skills link ./suse-skills/upstream-bug-backport --scope workspace
 ```
 
 ### In Claude Code
