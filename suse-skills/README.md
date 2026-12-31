@@ -14,16 +14,18 @@ This directory contains AI agent skills (for Gemini CLI, Claude Code, and compat
   - Automatically avoids duplicate cherry-picks.
   - Resolves merge conflicts adhering to libvirt coding style.
   - Formats commit messages with SUSE tags (`References:`, `(cherry picked from commit ...)`, `Signed-off-by:`).
+  - Updates downstream `libvirt.changes` following SUSE formatting conventions, multi-commit series heuristics, and creates a dedicated packaging commit.
   - Verifies builds with `ninja -C build` and `meson test -C build --suite syntax-check`.
 
 ### 2. `upstream-factory-rebase`
 - **Location**: `suse-skills/upstream-factory-rebase/`
-- **Purpose**: Modernizes openSUSE Tumbleweed / Factory release packaging by synchronizing upstream master, rebasing the `factory` branch onto new upstream release tags, and reconciling changes from upstream `libvirt.spec.in` into downstream `libvirt.spec`.
+- **Purpose**: Modernizes openSUSE Tumbleweed / Factory release packaging by synchronizing upstream master, rebasing the `factory` branch onto new upstream release tags, and reconciling changes from upstream `libvirt.spec.in` into downstream `libvirt.spec` and `libvirt.changes`.
 - **Features**:
   - Detects current version on `factory` and newest upstream release tag.
   - Fast-forwards `upstream-master` and rebases `factory` onto the new release tag.
   - Analyzes `git diff <old-tag> <new-tag> -- libvirt.spec.in meson_options.txt`.
   - Reconciles version bumps, meson flags, new daemons, logrotate moves, and dependencies while preserving openSUSE customizations.
+  - Adds a new release update entry to `libvirt.changes` with CVE lists and upstream news links.
   - Validates `libvirt.spec` with `rpmspec -P` and syntax-check before committing.
 
 ### 3. `upstream-fixes-audit`
@@ -37,12 +39,12 @@ This directory contains AI agent skills (for Gemini CLI, Claude Code, and compat
 
 ### 4. `upstream-bug-backport`
 - **Location**: `suse-skills/upstream-bug-backport/`
-- **Purpose**: Bridges Bugzilla issue tracking with git maintenance by reading SUSE Bugzilla tickets via the **bugwarden** MCP server, discovering referenced upstream fix commits (including following upstream GitLab issue/MR links), and coordinating with `upstream-backport` to backport the fix to a target SUSE branch.
+- **Purpose**: Bridges Bugzilla issue tracking with git maintenance by reading SUSE Bugzilla tickets via the **bugwarden** MCP server, discovering referenced upstream fix commits (including following upstream GitLab issue/MR links), and coordinating with `upstream-backport` to backport the fix to a target SUSE branch and update `libvirt.changes`.
 - **Features**:
   - **Bugwarden integration**: Safely inspects bug summary, status, and comments using the read-only bugwarden MCP server.
   - **Upstream commit resolution**: Extracts direct git hashes or follows upstream GitLab issue (`libvirt/-/issues/<id>`, `work_items/<id>`) and MR references to find fixing commits.
-  - **Plan confirmation**: Shows bug details and identified commits for user approval before modifying the repository.
-  - **Automated orchestration**: Delegates the cherry-pick, conflict resolution, `References:` trailer formatting, and build verification to `upstream-backport`.
+  - **Plan confirmation**: Shows bug details, identified commits, and proposed `libvirt.changes` entry for user approval before modifying the repository.
+  - **Automated orchestration**: Delegates the cherry-pick, conflict resolution, `References:` trailer formatting, `libvirt.changes` changelog update, and build verification to `upstream-backport`.
 
 ---
 
@@ -69,15 +71,18 @@ You can invoke the bug backport orchestrator with prompts such as:
    - **Upstream Commit**: `e9ab469d0b9c` (remote: install tmpfiles rule to clean autostart sentinels on boot)
    - **Target Branch**: `v12.4.0-sle16.1`
    - **Topic Branch**: `v12.4.0-sle16.1-bsc1294012`
+   - **Proposed Changelog Entry**:
+     - Install tmpfiles rule to clean autostart sentinels on boot
+       bsc#1294012
    ```
-5. **Execution**: Upon your confirmation, the agent creates the topic branch, runs `git cherry-pick -x`, formats `References: bsc#1294012`, and verifies the build with `ninja -C build && meson test -C build --suite syntax-check`.
+5. **Execution**: Upon your confirmation, the agent creates the topic branch, runs `git cherry-pick -x`, formats `References: bsc#1294012`, updates `libvirt.changes` via `osc vc`, commits the changelog update, and verifies the build with `ninja -C build && meson test -C build --suite syntax-check`.
 
 #### Example 2: GitLab Issue Referenced in Bugzilla
 1. **Trigger**: You ask the agent: *"Backport bsc#1295718 to v10.0.0-sle15sp6"*.
 2. **Bugzilla Query**: The agent queries bug 1295718 and discovers a comment referencing an upstream issue:
    > *"Tracking upstream in https://gitlab.com/libvirt/libvirt/-/work_items/962"*
 3. **Issue Resolution**: The agent searches local git log for `work_items/962` or `issues/962` (and falls back to GitLab API if needed), resolving it to upstream commit `b1a1fd02aca1c22ad66fd64601c7a331b1703e1f` (*"src: fix permissions on dnsmasq hosts files"*).
-4. **Execution**: The agent dispatches `upstream-backport` to cherry-pick `b1a1fd02aca1` to a new topic branch `v10.0.0-sle15sp6-bsc1295718` and verifies the build cleanly.
+4. **Execution**: The agent dispatches `upstream-backport` to cherry-pick `b1a1fd02aca1` to a new topic branch `v10.0.0-sle15sp6-bsc1295718`, updates `libvirt.changes`, creates the packaging commit, and verifies the build cleanly.
 
 ---
 

@@ -1,6 +1,6 @@
 ---
 name: upstream-bug-backport
-description: Inspect a SUSE Bugzilla ticket via the bugwarden MCP server, identify referenced upstream commit(s) (including following upstream GitLab issue/MR links), and coordinate with the upstream-backport skill to backport the fix to a downstream SUSE product branch.
+description: Inspect a SUSE Bugzilla ticket via the bugwarden MCP server, identify referenced upstream commit(s) (including following upstream GitLab issue/MR links), and coordinate with the upstream-backport skill to backport the fix and update libvirt.changes on a downstream SUSE product branch.
 ---
 
 # Upstream Bug Backport Orchestrator Guide
@@ -12,8 +12,8 @@ This skill orchestrates backporting bug fixes directly from SUSE Bugzilla ticket
 1. **Bug Triage**: Queries Bugzilla via bugwarden (`bug_info`, `bug_comments`) to inspect the report, status, and comments.
 2. **Commit Discovery**: Extracts upstream git commit hashes, GitLab commit/MR links, or upstream GitLab issue references from the comments.
 3. **Issue Link Resolution**: When a GitLab issue or work item is referenced, it determines the fixing commit(s) using local git log inspection (`Resolves:` / `Closes:` trailers) or the GitLab API.
-4. **Plan Confirmation**: Presents the bug summary, target branch, and discovered upstream commit(s) to the user before modifying the repository.
-5. **Dispatch `upstream-backport`**: Executes or delegates the backport workflow (branch checkout, `git cherry-pick -x`, conflict resolution, `References:` trailer formatting, and `ninja -C build && meson test` verification).
+4. **Plan Confirmation**: Presents the bug summary, target branch, discovered upstream commit(s), and proposed `libvirt.changes` entry to the user before modifying the repository.
+5. **Dispatch `upstream-backport`**: Executes or delegates the backport workflow (branch checkout, `git cherry-pick -x`, conflict resolution, `References:` trailer formatting, `libvirt.changes` changelog update, and `ninja -C build && meson test` verification).
 
 ---
 
@@ -136,7 +136,7 @@ git fetch origin
 
 ## Step 4: Plan Presentation & User Confirmation
 
-Before creating branches or running cherry-picks, present a clear plan to the user:
+Before creating branches or running cherry-picks, compose the proposed changelog summary using the multi-commit heuristics (if a series is backported, pick the lead fix or use the Bugzilla title) and present a clear plan to the user:
 
 ```markdown
 ### Backport Plan
@@ -145,9 +145,12 @@ Before creating branches or running cherry-picks, present a clear plan to the us
   - `<COMMIT_HASH>`: *<Commit Subject Line>*
 - **Target Branch**: `<TARGET_BRANCH>`
 - **Topic Branch**: `<TARGET_BRANCH>-bsc<BUG_ID>`
+- **Proposed Changelog Entry (`libvirt.changes`)**:
+  - [<CVE>: ]<Summary>
+    bsc#<BUG_ID>
 ```
 
-If multiple commits are required (a patch series or prerequisites), list all commits in chronological order. Confirm whether the user wishes to proceed with backporting.
+If multiple commits are required (a patch series or prerequisites), list all commits in chronological order. Confirm whether the user wishes to proceed with backporting and if the changelog summary is acceptable.
 
 ---
 
@@ -185,8 +188,20 @@ Once confirmed, follow the procedures defined in the **`upstream-backport`** ski
    ninja -C build
    meson test -C build --suite syntax-check
    ```
-7. **Report Completion**:
-   Provide the user with a summary including commit SHA, diffstat (`git log -1 --stat`), and verification status.
+7. **Downstream Changelog Entry (`libvirt.changes`)**:
+   Add the entry following SUSE packaging conventions and commit as a dedicated packaging commit at the top of the topic branch:
+   ```bash
+   osc vc -m "<summary>
+     bsc#<BUG_ID>" libvirt.changes
+   NAME=$(git config user.name)
+   EMAIL=$(git config user.email)
+   git add libvirt.changes
+   git commit -m "[openSUSE][RPM] Update changelog for bsc#<BUG_ID>
+
+   Signed-off-by: $NAME <$EMAIL>"
+   ```
+8. **Report Completion**:
+   Provide the user with a summary including commit SHAs, changelog entry details, diffstat (`git log -2 --stat`), and verification status.
 
 ---
 
@@ -200,10 +215,16 @@ Once confirmed, follow the procedures defined in the **`upstream-backport`** ski
 2. **Verify**:
    - `git rev-parse --verify e9ab469d0b9c^{commit}` confirms commit exists.
 3. **Confirm & Execute**:
-   - Agent creates topic branch `v12.4.0-sle16.1-bsc1294012`.
+   - Agent presents plan including proposed changelog entry:
+     ```text
+     - Install tmpfiles rule to clean autostart sentinels on boot
+       bsc#1294012
+     ```
+   - Creates topic branch `v12.4.0-sle16.1-bsc1294012`.
    - Executes `git cherry-pick -x e9ab469d0b9c`.
    - Formats commit message with `References: bsc#1294012`.
    - Verifies with `ninja -C build` and `meson test -C build --suite syntax-check`.
+   - Adds entry to `libvirt.changes` with `osc vc` and commits `[openSUSE][RPM] Update changelog for bsc#1294012`.
 
 ### Example 2: Upstream GitLab Issue Referenced in Comment
 - **User Prompt**: *"Backport bsc#1295718 to v10.0.0-sle15sp6"*
@@ -217,6 +238,11 @@ Once confirmed, follow the procedures defined in the **`upstream-backport`** ski
      ```
      Result: `b1a1fd02aca1c22ad66fd64601c7a331b1703e1f src: fix permissions on dnsmasq hosts files`.
 3. **Confirm & Execute**:
-   - Presents plan: commit `b1a1fd02aca1` to `v10.0.0-sle15sp6`.
+   - Presents plan: commit `b1a1fd02aca1` to `v10.0.0-sle15sp6` with proposed changelog entry:
+     ```text
+     - Fix permissions on dnsmasq hosts files
+       bsc#1295718
+     ```
    - Creates topic branch `v10.0.0-sle15sp6-bsc1295718`.
    - Cherry-picks commit, formats `References: bsc#1295718`, verifies build and syntax checks.
+   - Updates `libvirt.changes` and creates packaging commit `[openSUSE][RPM] Update changelog for bsc#1295718`.

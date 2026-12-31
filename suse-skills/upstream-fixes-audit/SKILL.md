@@ -148,3 +148,4 @@ Include a summary count:
   3. Execute `git cherry-pick -x <COMMIT_HASH>`.
   4. Format the commit message (`References:`, `Signed-off-by:`).
   5. Validate build with `ninja -C build` and `meson test -C build --suite syntax-check`.
+  6. Add entry to `libvirt.changes` using discovered tags (e.g. `- CVE-YYYY-NNNNN: <summary>` or `- <summary>` with reference indented) and commit `[openSUSE][RPM] Update changelog for <reference>` as a packaging commit.

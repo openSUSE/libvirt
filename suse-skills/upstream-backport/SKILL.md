@@ -1,6 +1,6 @@
 ---
 name: upstream-backport
-description: Cherry-pick upstream libvirt commits to downstream SUSE product branches (e.g. SLES 15 SP5+, SLES 16.x, factory, and future SLES releases), handling conflict resolution, commit message formatting (References:, Signed-off-by:, cherry pick notes), and meson/ninja build and syntax-check verification.
+description: Cherry-pick upstream libvirt commits to downstream SUSE product branches (e.g. SLES 15 SP5+, SLES 16.x, factory, and future SLES releases), handling conflict resolution, commit message formatting (References:, Signed-off-by:, cherry pick notes), downstream changelog (libvirt.changes) updates, and meson/ninja build and syntax-check verification.
 ---
 
 # Upstream Backporting Guide for SUSE Libvirt Branches
@@ -9,7 +9,7 @@ description: Cherry-pick upstream libvirt commits to downstream SUSE product bra
 
 Your primary task is to backport upstream libvirt commits to downstream SUSE product branches in this libvirt git repository. The workflow proceeds through the following steps:
 
-0. **Interview & Configuration**: Gather or confirm the upstream commit(s) to backport, the target downstream SUSE branch (e.g. `v9.0.0-sle15sp5`, `v10.0.0-sle15sp6`, `v11.0.0-sle15sp7`, `v11.4.0-sle16.0`, `v12.4.0-sle16.1`, or future releases), the reference identifier (e.g. `bsc#123456`, `jsc#PED-1234`, `CVE-xxxx-yyyy`), and whether to work on a dedicated topic branch.
+0. **Interview & Configuration**: Gather or confirm the upstream commit(s) to backport, the target downstream SUSE branch (e.g. `v9.0.0-sle15sp5`, `v10.0.0-sle15sp6`, `v11.0.0-sle15sp7`, `v11.4.0-sle16.0`, `v12.4.0-sle16.1`, or future releases), the reference identifier (e.g. `bsc#123456`, `jsc#PED-1234`, `CVE-xxxx-yyyy`), whether to work on a dedicated topic branch, and the proposed `libvirt.changes` summary.
 1. **Target Branch Preparation**: Verify the target branch exists. Set up the working branch (preferably a topic branch derived from the target branch, e.g. `<target-branch>-<reference>`). Ensure the working tree is clean.
 2. **Pre-flight & Prerequisite Evaluation**:
    - Check if the commit is already present in the target branch.
@@ -27,10 +27,14 @@ Your primary task is to backport upstream libvirt commits to downstream SUSE pro
    - Compile the tree with `ninja -C build`. Fix any warnings or errors (libvirt builds with `-Werror`).
    - Run the syntax check suite with `meson test -C build --suite syntax-check`.
    - Run affected subsystem tests if applicable.
-6. **Patch File Generation (Optional)**:
-   - If requested, generate standalone patch file(s) with `git format-patch`.
-7. **Final Verification**:
-   - Confirm commit format, git status, and clean test pass before concluding.
+6. **Downstream Changelog Entry (`libvirt.changes`)**:
+   - Determine the changelog entry summary using the multi-commit heuristics if backporting a series.
+   - Add the changelog entry following SUSE packaging conventions using `osc vc`, `/usr/lib/build/vc`, or manual formatting.
+   - Commit `libvirt.changes` as a dedicated packaging commit at the top of the topic branch.
+7. **Patch File Generation (Optional)**:
+   - If requested, generate standalone patch file(s) with `git format-patch` (excluding the changelog commit).
+8. **Final Verification**:
+   - Confirm commit format, changelog entry, git status, and clean test pass before concluding.
 
 ## Configurations & User Interview
 
@@ -47,7 +51,9 @@ At the start of the backport session, interview the user (or inspect the user's 
      - Jira / Features: `jsc#PED-1234`
      - Security: `CVE-2026-xxxxx`
    - If not applicable or not provided, it can be left blank or `none`.
-4. **Working Branch Strategy**:
+4. **Proposed Changelog Summary**:
+   - A concise summary for `libvirt.changes`. Propose a default derived from the lead commit subject or ticket title and confirm with the user.
+5. **Working Branch Strategy**:
    - Default recommendation: create a dedicated topic branch based on the target branch (e.g. `<target-branch>-<reference_tag>`, such as `v12.4.0-sle16.1-bsc123456`).
    - Alternatively, work directly on the target branch if explicitly preferred by the user.
 
@@ -284,25 +290,95 @@ VIR_TEST_REGENERATE_OUTPUT=1 ./build/tests/<testname>
 ```
 Review any updated test files with `git diff tests/` before amending the commit.
 
+## Downstream Changelog Management (libvirt.changes)
+
+`libvirt.changes` is maintained directly in each downstream branch in this repository. When backporting a fix or feature, a corresponding entry must be added to `libvirt.changes`.
+
+### 1. Changelog Entry Conventions
+Entries follow standard openSUSE/SUSE packaging conventions:
+- **Header**:
+  ```text
+  -------------------------------------------------------------------
+  <Date in UTC> - <Committer Name> <committer-email>
+  ```
+  Generated as: `date -u +"%a %b %e %H:%M:%S UTC %Y"` followed by ` - ` and the committer name/email.
+- **Body**:
+  - Each entry begins with a bullet `- `.
+  - If a CVE applies: `- CVE-YYYY-NNNNN: <summary>` or `- CVE-YYYY-NNNNN: <subsystem>: <summary>`.
+  - Otherwise: `- <summary>`.
+  - Indent references by 2 spaces directly under the bullet:
+    ```text
+    - CVE-2026-77158: qemu: agent: clear stale pointer in qemuAgentGetDisks
+      bsc#1297675
+    ```
+    or for Jira / feature backports:
+    ```text
+    - Add support for 'preserve-running' option for the on_crash action
+      bsc#1296876
+    ```
+  - Wrap long lines at ~70–76 columns, indenting wrapped lines by 2 spaces.
+
+### 2. Multi-Commit Series Heuristics
+When more than one commit is backported to fix a bug or satisfy a feature/Jira request (e.g. prerequisite refactorings plus the primary fix), do not create separate changelog entries for each intermediate refactoring. Instead, determine `<summary>` using one of the following heuristics:
+
+- **Strategy 1: "Lead / Punchline" Commit Selection (Default)**:
+  Identify the primary fix commit in the series (typically the last commit carrying the `CVE-`, `Fixes:`, `Closes:`, or `Resolves:` tag). Use its subject as the single changelog bullet, omitting purely internal preparatory commits.
+- **Strategy 2: Ticket Summary Fallback**:
+  If the upstream commit subject lines are overly granular or internal, use the Bugzilla bug title (from `bug_info.summary`) or the Jira feature summary as the `<summary>`.
+- **Strategy 3: Multi-Bullet Listing**:
+  If the series delivers multiple distinct, user-visible changes (e.g. a code capability plus a packaging adjustment), list separate `- ` bullets under the same header:
+  ```text
+  - qemu: Add support for 'preserve-running' on guest panic
+  - spec: Adjust guest shutdown timeout configuration
+    bsc#1296876
+  ```
+
+Always present the proposed `<summary>` to the user during the initial plan/interview for confirmation before creating the commit.
+
+### 3. Dedicated Packaging Commit Strategy
+To keep upstream cherry-picked code commits completely clean, do not amend `libvirt.changes` into cherry-picked code commits:
+1. Apply and verify all upstream code cherry-picks first.
+2. Use `osc vc` or `/usr/lib/build/vc` (or manual editing) to add the entry:
+   ```bash
+   osc vc -m "<summary>
+     <reference>" libvirt.changes
+   ```
+   *(Or `/usr/lib/build/vc -m "..." libvirt.changes`)*.
+3. Commit `libvirt.changes` as a dedicated packaging commit at the top of the topic branch:
+   ```bash
+   NAME=$(git config user.name)
+   EMAIL=$(git config user.email)
+   git add libvirt.changes
+   git commit -m "[openSUSE][RPM] Update changelog for <reference>
+
+   Signed-off-by: $NAME <$EMAIL>"
+   ```
+
+**Advantages of this strategy**:
+- Keeps upstream cherry-picked commits pure, allowing clean cherry-picking between downstream branches without changelog conflicts.
+- Prevents packaging metadata from leaking into exported patch files.
+- Accurately groups multi-commit series under a single changelog update.
+
 ## Patch File Generation (Optional)
 
 In some packaging or bug tracking workflows, standalone patch files are required in addition to git commits.
 
 If patch files are requested:
-1. Generate the patch using `git format-patch`:
+1. Generate the patch using `git format-patch` for the cherry-picked code commit(s) only (**exclude the changelog commit**):
    ```bash
-   git format-patch -1 HEAD -o .
+   # If there is a single cherry-picked commit and one changelog commit on the topic branch:
+   git format-patch -1 HEAD^ -o .
    ```
-2. For multiple backported commits on the topic branch:
+2. For multiple backported code commits on the topic branch:
    ```bash
-   git format-patch <TARGET_BRANCH>..HEAD -o .
+   git format-patch <TARGET_BRANCH>..HEAD^ -o .
    ```
 3. If a specific patch file name is desired (e.g. `<subject-slug>.patch`):
    ```bash
-   git format-patch -1 HEAD --stdout > <desired_filename>.patch
+   git format-patch -1 HEAD^ --stdout > <desired_filename>.patch
    ```
 
-Verify that the generated patch preserves all trailers (`References:`, `(cherry picked from commit ...)`, `Signed-off-by:`).
+Verify that the generated patch preserves all trailers (`References:`, `(cherry picked from commit ...)`, `Signed-off-by:`) and does not contain `libvirt.changes` diffs.
 
 ## Final Verification & Checklist
 
@@ -310,11 +386,14 @@ Before concluding the backport session, perform the following final checks:
 
 - [ ] **Clean git status**: Working directory has no unexpected uncommitted changes or debris (`git status`).
 - [ ] **Commit message accuracy**:
-  - Original subject line preserved.
+  - Original subject line preserved on code cherry-pick(s).
   - `References: <reference>` included.
   - `(cherry picked from commit <sha>)` present.
   - `Signed-off-by: <Committer>` present.
   - Conflict resolution noted if applicable.
+- [ ] **Downstream changelog updated**:
+  - Entry added to `libvirt.changes` following SUSE formatting rules.
+  - Dedicated packaging commit `[openSUSE][RPM] Update changelog for <reference>` created at the tip of the topic branch.
 - [ ] **Clean build**: `ninja -C build` succeeds with zero errors and zero warnings.
 - [ ] **Syntax-check passed**: `meson test -C build --suite syntax-check` passes 100%.
 - [ ] **Tests passed**: Relevant subsystem tests execute cleanly.

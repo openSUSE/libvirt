@@ -1,6 +1,6 @@
 ---
 name: upstream-factory-rebase
-description: Rebase downstream openSUSE Factory branch onto a new upstream libvirt release tag, synchronize upstream-master, reconcile libvirt.spec against upstream libvirt.spec.in changes, validate with rpmspec/syntax-check, and create release update commits.
+description: Rebase downstream openSUSE Factory branch onto a new upstream libvirt release tag, synchronize upstream-master, reconcile libvirt.spec against upstream libvirt.spec.in changes, add new release changelog entries to libvirt.changes, validate with rpmspec/syntax-check, and create release update commits.
 ---
 
 # Upstream Factory Rebase & Release Packaging Guide
@@ -11,10 +11,10 @@ This skill guides the process of updating the downstream openSUSE Tumbleweed `fa
 
 In this repository:
 - Upstream releases are tagged as `v<X>.<Y>.<Z>` (e.g. `v12.8.0`, `v12.9.0`, `v12.10.0`).
-- The downstream `factory` branch maintains openSUSE-specific packaging, downstream patches, and `libvirt.spec` rebased on top of upstream releases.
-- Upstream maintains `libvirt.spec.in` (which meson configures into `libvirt.spec`). Downstream openSUSE maintains `libvirt.spec` directly, adding SUSE-specific macros, packaging rules, and customizations.
+- The downstream `factory` branch maintains openSUSE-specific packaging, downstream patches, `libvirt.spec`, and `libvirt.changes` rebased on top of upstream releases.
+- Upstream maintains `libvirt.spec.in` (which meson configures into `libvirt.spec`). Downstream openSUSE maintains `libvirt.spec` and `libvirt.changes` directly, adding SUSE-specific macros, packaging rules, customizations, and package changelogs.
 
-The rebase process synchronizes upstream tags, replays downstream commits onto the new release tag, ports changes from upstream's `libvirt.spec.in` into downstream `libvirt.spec`, validates the spec file, and creates the release update commit.
+The rebase process synchronizes upstream tags, replays downstream commits onto the new release tag, ports changes from upstream's `libvirt.spec.in` into downstream `libvirt.spec`, adds a release update entry to `libvirt.changes`, validates the packaging, and creates the release update commit.
 
 ---
 
@@ -91,8 +91,9 @@ Ensure the local repository has the latest upstream commits and tags:
      If conflicts occur:
      1. Inspect `git status` and `git diff` to view conflict markers.
      2. Resolve conflicts while preserving openSUSE customizations and adapting to upstream API changes.
-     3. Stage resolved files: `git add <resolved-files>`.
-     4. Continue rebase: `git rebase --continue`.
+     3. If a conflict occurs in `libvirt.changes` (e.g. from previously replayed downstream commits), preserve all downstream changelog entries in reverse chronological order at the top of the file.
+     4. Stage resolved files: `git add <resolved-files>`.
+     5. Continue rebase: `git rebase --continue`.
      *(Never abort the rebase unless irrecoverable and explicitly confirmed by the user).*
 
 ---
@@ -151,9 +152,49 @@ This is the key step: reconcile all upstream packaging changes between the old r
 
 ---
 
-## Step 5: Validation & Quality Checks
+## Step 5: Update Downstream Changelog (`libvirt.changes`)
 
-Before committing, validate the updated `libvirt.spec`:
+`libvirt.changes` is maintained directly in the `factory` branch. When rebasing onto a new upstream release tag, add a release update entry following SUSE packaging conventions.
+
+1. **Extract Release Metadata**:
+   - Query the release date of `<NEW_TAG>`:
+     ```bash
+     RELEASE_DATE=$(git log -1 --format=%cs refs/tags/<NEW_TAG>)
+     ```
+   - Construct the upstream news URL:
+     ```text
+     https://libvirt.org/news.html#v<major>-<minor>-<patch>-<RELEASE_DATE>
+     ```
+     *(Example: for version `12.10.0` tagged on `2026-12-01` $\rightarrow$ `https://libvirt.org/news.html#v12-10-0-2026-12-01`)*.
+   - Scan for CVE fixes included in the new release:
+     ```bash
+     git log <OLD_TAG>..<NEW_TAG> --grep="CVE-" -E --format="%s %b" | grep -oE "CVE-[0-9]{4}-[0-9]+" | sort -u
+     ```
+   - Check if any openSUSE Bugzilla (`bsc#...`) or Jira (`jsc#...`) issues were targeted for this release update.
+
+2. **Compose the Changelog Entry**:
+   Format the entry following established convention:
+   ```text
+   - Update to libvirt <NEW_VERSION>
+     - <CVE list if any, e.g. CVE-2026-XXXXX>
+     - <bsc# or jsc# reference if any>
+     - Many incremental improvements and bug fixes, see
+       https://libvirt.org/news.html#v<major>-<minor>-<patch>-<RELEASE_DATE>
+   ```
+
+3. **Apply the Changelog Update**:
+   Use `osc vc`, `/usr/lib/build/vc`, or edit `libvirt.changes`:
+   ```bash
+   osc vc -m "Update to libvirt <NEW_VERSION>
+     - Many incremental improvements and bug fixes, see
+       https://libvirt.org/news.html#v<major>-<minor>-<patch>-<RELEASE_DATE>" libvirt.changes
+   ```
+
+---
+
+## Step 6: Validation & Quality Checks
+
+Before committing, validate the updated `libvirt.spec` and `libvirt.changes`:
 
 1. **RPM Spec Parsing**:
    Verify that `libvirt.spec` parses without macro expansion errors or syntax issues:
@@ -170,19 +211,20 @@ Before committing, validate the updated `libvirt.spec`:
    Specifically ensure `spec_indentation` and related checks pass cleanly.
 
 3. **Inspect the Final Diff**:
-   Review the exact diff of `libvirt.spec`:
+   Review the exact diff of `libvirt.spec` and `libvirt.changes`:
    ```bash
    git diff libvirt.spec
+   git diff libvirt.changes
    ```
    Verify that all intended upstream updates are present and no accidental changes were introduced.
 
 ---
 
-## Step 6: Create the Release Update Commit
+## Step 7: Create the Release Update Commit
 
-1. Stage `libvirt.spec`:
+1. Stage both `libvirt.spec` and `libvirt.changes`:
    ```bash
-   git add libvirt.spec
+   git add libvirt.spec libvirt.changes
    ```
 
 2. Retrieve user identity:
@@ -200,7 +242,7 @@ Before committing, validate the updated `libvirt.spec`:
 
 ---
 
-## Step 7: Final Summary & Hand-off
+## Step 8: Final Summary & Hand-off
 
 1. Display the commit details:
    ```bash
@@ -213,6 +255,7 @@ Before committing, validate the updated `libvirt.spec`:
 3. Provide a concise bulleted summary of:
    - Rebase status on `<NEW_TAG>`.
    - All spec adjustments ported from upstream `libvirt.spec.in`.
+   - Changelog entry added to `libvirt.changes`.
    - RPM spec parse and syntax-check results.
 4. Remind the user that changes are committed locally on `factory` and ready for review or testing (`osc build`) before pushing:
    ```bash
